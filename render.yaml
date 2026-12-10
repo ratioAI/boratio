@@ -1,0 +1,19 @@
+# The public demo on Render (free plan): the app in demo mode, without a persistent disk.
+# Every start begins with an empty data folder, which is the reset a demo needs.
+services:
+  - type: web
+    name: boratio
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: "5080"
+      - key: Boratio__Demo
+        value: "true"
+      - key: Boratio__HealthOrigin
+        value: https://fink-alexander.de
+    domains:
+      - boratio.fink-alexander.de
