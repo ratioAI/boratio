@@ -65,7 +65,7 @@ public sealed class BoardDirectory(BoratioDb db, Presence presence, DataPaths pa
             members.GetValueOrDefault(b.Id) ?? [], presence.Online(b.Id))).ToList();
     }
 
-    public Task<int> CreatedCountAsync(Guid user) => db.Boards.CountAsync(b => b.CreatorId == user);
+    public Task<int> CountBoardsCreatedByAsync(Guid user) => db.Boards.CountAsync(b => b.CreatorId == user);
 
     public async Task<BoardEntity> CreateAsync(Guid user, string? name, BoardFormat format)
     {

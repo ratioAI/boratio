@@ -53,7 +53,7 @@ public static class Api
         api.MapPost("/demo", async (DemoMode demo, DemoStarter starter, BoratioDb db, HttpContext http) =>
         {
             if (!demo.Enabled) return Results.NotFound();
-            if (await IsFullAsync(demo, db)) return Error(DemoFull, 503);
+            if (await IsDemoFullAsync(demo, db)) return Error(DemoFull, 503);
             var (guest, boardId) = await starter.StartAsync(http);
             return Results.Ok(new DemoStart(Me(guest), boardId));
         }).RequireRateLimiting(AttemptsPolicy);
@@ -63,7 +63,7 @@ public static class Api
             var required = config["Boratio:AccessCode"]?.Trim();
             if (!string.IsNullOrEmpty(required) && !SameText(required, request.AccessCode?.Trim() ?? ""))
                 return Error("Der Zugangscode stimmt nicht.", 403);
-            if (await IsFullAsync(demo, db)) return Error(DemoFull, 503);
+            if (await IsDemoFullAsync(demo, db)) return Error(DemoFull, 503);
             var name = Names.Clean(request.Name, Names.MaxUser);
             if (name is null) return Error("Bitte gib einen Namen ein (höchstens 24 Zeichen).");
 
@@ -165,7 +165,7 @@ public static class Api
         my.MapPost("/boards", async (CreateBoardRequest request, HttpContext http, BoardDirectory directory, DemoMode demo) =>
         {
             var user = http.Caller().Id;
-            if (demo.Enabled && await directory.CreatedCountAsync(user) >= DemoMode.MaxBoardsPerUser)
+            if (demo.Enabled && await directory.CountBoardsCreatedByAsync(user) >= DemoMode.MaxBoardsPerUser)
                 return Error($"In der Demo sind höchstens {DemoMode.MaxBoardsPerUser} Boards möglich.", 403);
             var board = await directory.CreateAsync(user, request.Name, request.Format);
             return Results.Ok(await directory.InfoAsync(board.Id));
@@ -292,7 +292,7 @@ public static class Api
             await notifier.InfoAsync(await directory.InfoAsync(boardId));
     }
 
-    private static async Task<bool> IsFullAsync(DemoMode demo, BoratioDb db)
+    private static async Task<bool> IsDemoFullAsync(DemoMode demo, BoratioDb db)
         => demo.Enabled && await db.Users.CountAsync() >= DemoMode.MaxUsers;
 
     private static bool SameText(string a, string b)

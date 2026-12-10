@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using Boratio.Core;
 using Boratio.Server.Boards;
 using Boratio.Server.Storage;
@@ -14,7 +13,7 @@ public sealed class DemoStarter(Auth auth, BoardDirectory directory, BoardServic
     /// <summary>Creates the guest, signs this device in and returns the guest with the id of the new board.</summary>
     public async Task<(UserEntity Guest, int BoardId)> StartAsync(HttpContext http)
     {
-        var guest = await auth.CreateUserAsync($"Gast {RandomNumberGenerator.GetInt32(1000, 10000)}");
+        var guest = await auth.CreateUserAsync($"Gast {Random.Shared.Next(1000, 10000)}");
         await auth.SignInAsync(http, guest);
 
         var board = await directory.CreateAsync(guest.Id, BoardName, BoardFormat.Portrait);

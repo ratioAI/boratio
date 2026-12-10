@@ -87,6 +87,7 @@
     private string _name = "", _accessCode = "", _code = "";
     private bool _restore, _busy, _accessCodeRequired, _demo;
     private string? _error, _picture;
+    private string _firstPage = ""; // where a signed-in device goes: the board list, or the demo board
     private ElementReference _file;
 
     protected override async Task OnInitializedAsync()
@@ -137,26 +138,12 @@
 
     private Task Restore() => Run(() => Api.Post<MeDto>("api/restore", new RestoreRequest(_code)));
 
-    private async Task StartDemo()
+    private Task StartDemo() => Run(async () =>
     {
-        if (_busy) return;
-        _busy = true;
-        _error = null;
-        try
-        {
-            var start = await Api.Post<DemoStart>("api/demo");
-            Session.Set(start.Me);
-            Nav.NavigateTo($"board/{start.BoardId}", replace: true);
-        }
-        catch (ApiException e)
-        {
-            _error = e.Message;
-        }
-        finally
-        {
-            _busy = false;
-        }
-    }
+        var start = await Api.Post<DemoStart>("api/demo");
+        _firstPage = $"board/{start.BoardId}";
+        return start.Me;
+    });
 
     private async Task Run(Func<Task<MeDto>> call)
     {
@@ -166,7 +153,7 @@
         try
         {
             Session.Set(await call());
-            Nav.NavigateTo("", replace: true);
+            Nav.NavigateTo(_firstPage, replace: true);
         }
         catch (ApiException e)
         {
