@@ -1,0 +1,254 @@
+﻿@page "/"
+@implements IDisposable
+@inject Api Api
+@inject Session Session
+@inject Browser Browser
+@inject NavigationManager Nav
+
+<PageTitle>Boratio</PageTitle>
+
+<main class="page home">
+    @if (Session.Me is { } me)
+    {
+        <header class="home-head">
+            <div>
+                <p class="hello">Hallo @me.Name</p>
+                <h1>Boards</h1>
+            </div>
+            <a href="profil" class="profile-link" aria-label="Profil öffnen">
+                <Avatar Id="me.Id" Name="@me.Name" AvatarVersion="me.AvatarVersion" Size="48" Decorative="true" />
+            </a>
+        </header>
+        @if (!Api.Reachable)
+        {
+            <p class="home-offline" role="status"><span class="dot"></span>Keine Verbindung zum Server – du siehst den zuletzt geladenen Stand.</p>
+        }
+    }
+
+    @if (_loadError is not null)
+    {
+        <div class="empty">
+            <p>@_loadError</p>
+            <button type="button" class="btn quiet" @onclick="Load">Erneut versuchen</button>
+        </div>
+    }
+    else if (_boards is null)
+    {
+        <p class="empty">Boards werden geladen …</p>
+    }
+    else if (_boards.Count == 0)
+    {
+        <div class="empty">
+            <h2>Noch kein Board</h2>
+            <p>Erstelle ein neues Board oder gib einen Einladungscode ein, den du bekommen hast.</p>
+        </div>
+    }
+    else
+    {
+        <ul class="board-list">
+            @foreach (var board in _boards)
+            {
+                var here = Words.Here(board.Members.Where(m => m.Id != Session.Me?.Id && board.Online.Contains(m.Id)).Select(m => m.Name).ToList());
+                <li @key="board.Id">
+                    <a class="board-card" href="board/@board.Id">
+                        <span class="thumb @(board.Format == BoardFormat.Landscape ? "landscape" : "portrait")">
+                            @if (board.ThumbVersion > 0)
+                            {
+                                <img src="api/boards/@board.Id/thumbnail?v=@board.ThumbVersion" alt="" draggable="false" />
+                            }
+                        </span>
+                        <span class="board-card-body">
+                            <span class="board-card-text">
+                                <span class="board-name">@board.Name</span>
+                                @if (_unsent.Contains(board.Id))
+                                {
+                                    <span class="board-unsent">Änderungen noch nicht gesendet</span>
+                                }
+                                else if (here is not null)
+                                {
+                                    <span class="board-here"><span class="dot"></span>@here</span>
+                                }
+                                else
+                                {
+                                    <span class="board-changed">Zuletzt geändert @Words.Ago(board.ChangedUtc, DateTime.UtcNow)</span>
+                                }
+                            </span>
+                            <span class="avatar-stack">
+                                @foreach (var member in board.Members.Take(MaxFaces))
+                                {
+                                    <Avatar Id="member.Id" Name="@member.Name" AvatarVersion="member.AvatarVersion" Size="32"
+                                            Online="@(member.Id != Session.Me?.Id && board.Online.Contains(member.Id))" />
+                                }
+                                @if (board.Members.Count > MaxFaces)
+                                {
+                                    <span class="avatar-more">+@(board.Members.Count - MaxFaces)</span>
+                                }
+                            </span>
+                        </span>
+                    </a>
+                </li>
+            }
+        </ul>
+    }
+</main>
+
+@if (_notice is not null)
+{
+    <div class="toast" role="status" @onclick="() => _notice = null">@_notice</div>
+}
+
+<nav class="home-bar glass">
+    <button type="button" class="btn primary" @onclick="OpenCreate">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
+        Neues Board
+    </button>
+    <button type="button" class="btn quiet" @onclick="OpenJoin">Code eingeben</button>
+</nav>
+
+<Sheet @bind-Open="_createOpen" Title="Neues Board">
+    <form class="form" @onsubmit="Create">
+        <label class="field">
+            <span>Name</span>
+            <input type="text" @ref="_createInput" @bind="_newName" @bind:event="oninput" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="z. B. Zuhause" />
+        </label>
+        <div class="field">
+            <span id="format-label">Format</span>
+            <div class="format-choice" role="radiogroup" aria-labelledby="format-label">
+                <button type="button" role="radio" aria-checked="@(_newFormat == BoardFormat.Portrait ? "true" : "false")"
+                        class="format @(_newFormat == BoardFormat.Portrait ? "is-on" : "")" @onclick="() => _newFormat = BoardFormat.Portrait">
+                    <span class="format-shape portrait"></span>Hochformat
+                </button>
+                <button type="button" role="radio" aria-checked="@(_newFormat == BoardFormat.Landscape ? "true" : "false")"
+                        class="format @(_newFormat == BoardFormat.Landscape ? "is-on" : "")" @onclick="() => _newFormat = BoardFormat.Landscape">
+                    <span class="format-shape landscape"></span>Querformat
+                </button>
+            </div>
+            <small>Die Größe eines Boards ist fest und lässt sich später nicht ändern.</small>
+        </div>
+        @if (_sheetError is not null)
+        {
+            <p class="form-error" role="alert">@_sheetError</p>
+        }
+        <button type="submit" class="btn primary large" disabled="@(_busy || string.IsNullOrWhiteSpace(_newName))">Board erstellen</button>
+    </form>
+</Sheet>
+
+<Sheet @bind-Open="_joinOpen" Title="Einladungscode eingeben">
+    <form class="form" @onsubmit="Join">
+        <label class="field">
+            <span>Code</span>
+            <input type="text" class="code-input" @ref="_joinInput" @bind="_joinCode" @bind:event="oninput" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="XXXX-XXXX" />
+            <small>Den Code findet ein Mitglied im Board unter „Einladen“.</small>
+        </label>
+        @if (_sheetError is not null)
+        {
+            <p class="form-error" role="alert">@_sheetError</p>
+        }
+        <button type="submit" class="btn primary large" disabled="@(_busy || string.IsNullOrWhiteSpace(_joinCode))">Beitreten</button>
+    </form>
+</Sheet>
+
+@code {
+    private const int MaxFaces = 4;
+
+    private List<BoardSummary>? _boards;
+    private HashSet<int> _unsent = [];
+    private string? _loadError, _sheetError, _notice;
+    private bool _createOpen, _joinOpen, _busy;
+    private string _newName = "", _joinCode = "";
+    private BoardFormat _newFormat = BoardFormat.Portrait;
+    private ElementReference _createInput, _joinInput;
+    private CancellationTokenSource? _refresh;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _notice = Session.Notice;
+        Session.Notice = null;
+        await Load();
+        _ = RefreshLoop();
+    }
+
+    private async Task Load()
+    {
+        _loadError = null;
+        try
+        {
+            if (!await Session.RequireAsync()) return;
+            _unsent = (await Browser.UnsentBoardsAsync()).ToHashSet();
+            _boards = await Api.Get<List<BoardSummary>>("api/boards");
+        }
+        catch (ApiException e) when (e.Status == System.Net.HttpStatusCode.Unauthorized)
+        {
+            Session.SignedOut();
+        }
+        catch (ApiException e)
+        {
+            if (_boards is null) _loadError = e.Message;
+        }
+    }
+
+    /// <summary>Who is in which board changes without anybody touching this page.</summary>
+    private async Task RefreshLoop()
+    {
+        _refresh = new CancellationTokenSource();
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+            while (await timer.WaitForNextTickAsync(_refresh.Token))
+            {
+                if (_createOpen || _joinOpen || Session.Me is null) continue;
+                await Load();
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task OpenCreate()
+    {
+        (_newName, _newFormat, _sheetError, _createOpen) = ("", BoardFormat.Portrait, null, true);
+        await Task.Yield();
+        await Browser.FocusAsync(_createInput);
+    }
+
+    private async Task OpenJoin()
+    {
+        (_joinCode, _sheetError, _joinOpen) = ("", null, true);
+        await Task.Yield();
+        await Browser.FocusAsync(_joinInput);
+    }
+
+    private Task Create() => Enter(() => Api.Post<BoardInfo>("api/boards", new CreateBoardRequest(_newName, _newFormat)),
+        "Keine Verbindung zum Server. Ein neues Board lässt sich nur mit Verbindung erstellen – läuft der Server, und ist das Gerät im selben Netz?");
+
+    private Task Join() => Enter(() => Api.Post<BoardInfo>("api/boards/join", new JoinBoardRequest(_joinCode)),
+        "Keine Verbindung zum Server. Einem Board beitreten geht nur mit Verbindung – läuft der Server, und ist das Gerät im selben Netz?");
+
+    private async Task Enter(Func<Task<BoardInfo>> call, string whenOffline)
+    {
+        if (_busy) return;
+        _busy = true;
+        _sheetError = null;
+        try
+        {
+            var board = await call();
+            Nav.NavigateTo($"board/{board.Id}");
+        }
+        catch (ApiException e)
+        {
+            _sheetError = e.Offline ? whenOffline : e.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _refresh?.Cancel();
+        _refresh?.Dispose();
+    }
+}

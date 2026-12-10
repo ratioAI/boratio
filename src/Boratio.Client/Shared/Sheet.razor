@@ -1,0 +1,23 @@
+@* A panel that slides up from the bottom edge, above everything else. *@
+@if (Open)
+{
+    <div class="sheet-backdrop" @onclick="Close"></div>
+    <section class="sheet" role="dialog" aria-modal="true" aria-label="@Title">
+        <header class="sheet-head">
+            <h2>@Title</h2>
+            <button type="button" class="round-btn small" aria-label="Schließen" @onclick="Close">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
+        </header>
+        @ChildContent
+    </section>
+}
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback<bool> OpenChanged { get; set; }
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private Task Close() => OpenChanged.InvokeAsync(false);
+}

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="de">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Boratio</title>
+    <base href="/" />
+    <meta name="theme-color" content="#f4f3f8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0c0b11" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/svg+xml" href="icon.svg" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icon-180.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Boratio" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="stylesheet" href="css/app.css" />
+</head>
+
+<body>
+    <div id="app">
+        <div class="loading">Boratio wird geladen …</div>
+    </div>
+
+    <div id="blazor-error-ui">
+        Es ist ein Fehler aufgetreten.
+        <a href="." class="reload">Neu laden</a>
+    </div>
+    <script src="js/offline.js"></script>
+    <script src="lib/signalr.min.js"></script>
+    <script src="_framework/blazor.webassembly.js"></script>
+</body>
+
+</html>

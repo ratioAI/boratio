@@ -1,0 +1,5 @@
+# Caddy answers on the domain from .env, gets the certificate from Let's Encrypt by itself
+# and passes everything on to the app (including the live connection of the boards).
+{$BORATIO_DOMAIN} {
+	reverse_proxy boratio:5080
+}

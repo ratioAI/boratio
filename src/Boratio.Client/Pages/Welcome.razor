@@ -1,0 +1,148 @@
+@page "/willkommen"
+@inject Api Api
+@inject Session Session
+@inject Browser Browser
+@inject NavigationManager Nav
+
+<PageTitle>Willkommen – Boratio</PageTitle>
+
+<main class="page welcome">
+    <Logo />
+    @if (!_restore)
+    {
+        <div class="welcome-head">
+            <h1>Willkommen bei Boratio</h1>
+            <p>Euer gemeinsames Whiteboard. Sag kurz, wie du heißt – so sehen die anderen, wer gerade malt.</p>
+        </div>
+        <form class="form" @onsubmit="Register">
+            <div class="profile-face">
+                <div class="face-wrap">
+                    @if (_picture is not null)
+                    {
+                        <img class="face-preview" src="@_picture" alt="" draggable="false" />
+                    }
+                    else
+                    {
+                        <div class="face-empty" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="48" height="48" fill="currentColor"><circle cx="12" cy="9" r="4" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z" /></svg>
+                        </div>
+                    }
+                    <label class="face-pick" aria-label="Profilbild aus der Galerie wählen">
+                        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+                        <input type="file" accept="image/*" @ref="_file" @onchange="PickPicture" />
+                    </label>
+                </div>
+                <small>Profilbild – wenn du magst</small>
+            </div>
+            <label class="field">
+                <span>Dein Name</span>
+                <input type="text" @bind="_name" @bind:event="oninput" maxlength="24" autocomplete="given-name" enterkeyhint="go" placeholder="z. B. Alex" />
+            </label>
+            @if (_accessCodeRequired)
+            {
+                <label class="field">
+                    <span>Zugangscode des Servers</span>
+                    <input type="text" @bind="_accessCode" @bind:event="oninput" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" />
+                    <small>Den Code bekommst du von der Person, die den Server betreibt.</small>
+                </label>
+            }
+            @if (_error is not null)
+            {
+                <p class="form-error" role="alert">@_error</p>
+            }
+            <button type="submit" class="btn primary large" disabled="@(_busy || string.IsNullOrWhiteSpace(_name))">Los geht’s</button>
+        </form>
+        <button type="button" class="link-btn" @onclick="() => Switch(true)">Ich habe einen Wiederherstellungscode</button>
+    }
+    else
+    {
+        <div class="welcome-head">
+            <h1>Profil wiederherstellen</h1>
+            <p>Gib den Wiederherstellungscode aus deinem Profil ein. Dein Name, dein Bild und alle Boards sind dann auch auf diesem Gerät da.</p>
+        </div>
+        <form class="form" @onsubmit="Restore">
+            <label class="field">
+                <span>Wiederherstellungscode</span>
+                <input type="text" class="code-input" @bind="_code" @bind:event="oninput" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="XXXX-XXXX-XXXX" />
+            </label>
+            @if (_error is not null)
+            {
+                <p class="form-error" role="alert">@_error</p>
+            }
+            <button type="submit" class="btn primary large" disabled="@(_busy || string.IsNullOrWhiteSpace(_code))">Wiederherstellen</button>
+        </form>
+        <button type="button" class="link-btn" @onclick="() => Switch(false)">Ich bin neu hier</button>
+    }
+</main>
+
+@code {
+    private string _name = "", _accessCode = "", _code = "";
+    private bool _restore, _busy, _accessCodeRequired;
+    private string? _error, _picture;
+    private ElementReference _file;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // A scanned QR code leads here with the recovery code behind the "#".
+        var hash = await Browser.TakeHashAsync();
+        if (Codes.IsValid(Codes.Normalize(hash), Codes.RecoveryLength))
+        {
+            _restore = true;
+            _code = hash;
+            await Restore();
+            return;
+        }
+
+        try
+        {
+            _accessCodeRequired = (await Api.Get<ServerInfo>("api/server")).AccessCodeRequired;
+            // Already at home on this device? Then there is nothing to do here.
+            Session.Set(await Api.Get<MeDto>("api/me"));
+            Nav.NavigateTo("", replace: true);
+        }
+        catch (ApiException e)
+        {
+            if (e.Offline) _error = e.Message;
+        }
+    }
+
+    private void Switch(bool restore)
+    {
+        _restore = restore;
+        _error = null;
+    }
+
+    private async Task PickPicture() => _picture = await Browser.PreviewPictureAsync(_file, _picture);
+
+    private Task Register() => Run(async () =>
+    {
+        var me = await Api.Post<MeDto>("api/register", new RegisterRequest(_name, _accessCode));
+        if (_picture is null) return me;
+        // The profile exists now; a picture that cannot be stored can still be chosen in the profile later.
+        var json = await Browser.UploadAvatarAsync(_file);
+        await Browser.PreviewPictureAsync(_file, _picture);
+        return json is null ? me : System.Text.Json.JsonSerializer.Deserialize<MeDto>(json, System.Text.Json.JsonSerializerOptions.Web) ?? me;
+    });
+
+    private Task Restore() => Run(() => Api.Post<MeDto>("api/restore", new RestoreRequest(_code)));
+
+    private async Task Run(Func<Task<MeDto>> call)
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            Session.Set(await call());
+            Nav.NavigateTo("", replace: true);
+        }
+        catch (ApiException e)
+        {
+            _error = e.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

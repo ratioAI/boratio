@@ -1,0 +1,169 @@
+@page "/profil"
+@inject Api Api
+@inject Session Session
+@inject Browser Browser
+
+<PageTitle>Profil – Boratio</PageTitle>
+
+<main class="page profile">
+    <header class="sub-head">
+        <a href="" class="round-btn" aria-label="Zurück zu den Boards">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
+        </a>
+        <h1>Profil</h1>
+    </header>
+
+    @if (_loadError is not null)
+    {
+        <div class="empty">
+            <p>@_loadError</p>
+            <button type="button" class="btn quiet" @onclick="Load">Erneut versuchen</button>
+        </div>
+    }
+    else if (Session.Me is { } me)
+    {
+        <div class="profile-face">
+            <div class="face-wrap">
+                <Avatar Id="me.Id" Name="@me.Name" AvatarVersion="me.AvatarVersion" Size="104" Class="big" Decorative="true" />
+                <label class="face-pick" aria-label="Profilbild aus der Galerie wählen">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+                    <input type="file" accept="image/*" @ref="_file" @onchange="PickPicture" />
+                </label>
+            </div>
+            @if (me.AvatarVersion > 0)
+            {
+                <button type="button" class="link-btn" @onclick="RemovePicture">Bild entfernen</button>
+            }
+        </div>
+
+        <label class="field">
+            <span>Dein Name</span>
+            <input type="text" value="@me.Name" @onchange="Rename" maxlength="24" autocomplete="off" enterkeyhint="done" />
+        </label>
+        @if (_message is not null)
+        {
+            <p class="@(_messageIsError ? "form-error" : "form-ok")" role="status">@_message</p>
+        }
+
+        <section class="card recovery">
+            <div>
+                <h2>Wiederherstellungscode</h2>
+                <p>Auf einem neuen Handy eingeben oder mit der Kamera scannen – Profil und alle Boards sind wieder da.</p>
+            </div>
+            <div class="recovery-row">
+                <img class="qr" src="api/me/recovery-qr?v=@_qrVersion" alt="QR-Code mit dem Wiederherstellungscode" draggable="false" />
+                <div class="recovery-code" aria-label="Wiederherstellungscode @me.RecoveryCode">
+                    @foreach (var part in me.RecoveryCode.Split('-'))
+                    {
+                        <span>@part</span>
+                    }
+                </div>
+            </div>
+            <div class="button-row">
+                <button type="button" class="btn primary" @onclick="Copy">@(_copied ? "Kopiert" : "Kopieren")</button>
+                <button type="button" class="btn quiet" @onclick="AskNewCode">Neuer Code</button>
+            </div>
+        </section>
+
+        <p class="fine-print">Wer den Code kennt, kann dein Profil nutzen. Mit „Neuer Code“ wird der alte ungültig und alle anderen Geräte werden abgemeldet.</p>
+
+        <button type="button" class="link-btn danger" @onclick="AskSignOut">Auf diesem Gerät abmelden</button>
+    }
+</main>
+
+<Confirm @ref="_confirm" />
+
+@code {
+    private ElementReference _file;
+    private Confirm _confirm = default!;
+    private string? _loadError, _message;
+    private bool _messageIsError, _copied;
+    private int _qrVersion; // makes the browser fetch the picture again after a new code; the code itself stays out of the address
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        _loadError = null;
+        try
+        {
+            await Session.RequireAsync();
+        }
+        catch (ApiException e)
+        {
+            _loadError = e.Message;
+        }
+    }
+
+    private void Say(string? message, bool error = false) => (_message, _messageIsError) = (message, error);
+
+    private async Task Rename(ChangeEventArgs e)
+    {
+        try
+        {
+            Session.Set(await Api.Put<MeDto>("api/me", new NameRequest(e.Value?.ToString() ?? "")));
+            Say("Name gespeichert.");
+        }
+        catch (ApiException error)
+        {
+            Say(error.Message, true);
+        }
+    }
+
+    private async Task PickPicture()
+    {
+        var json = await Browser.UploadAvatarAsync(_file);
+        if (json is null)
+        {
+            Say("Das Bild konnte nicht übernommen werden.", true);
+            return;
+        }
+        Session.Set(System.Text.Json.JsonSerializer.Deserialize<MeDto>(json, System.Text.Json.JsonSerializerOptions.Web));
+        Say(null);
+    }
+
+    private async Task RemovePicture()
+    {
+        try
+        {
+            Session.Set(await Api.Delete<MeDto>("api/me/avatar"));
+            Say(null);
+        }
+        catch (ApiException error)
+        {
+            Say(error.Message, true);
+        }
+    }
+
+    private async Task Copy()
+    {
+        if (Session.Me is null) return;
+        _copied = await Browser.CopyAsync(Session.Me.RecoveryCode);
+        if (!_copied) Say("Kopieren ist hier nicht möglich. Bitte schreib den Code ab.", true);
+        StateHasChanged();
+        await Task.Delay(2000);
+        _copied = false;
+    }
+
+    private void AskNewCode() => _confirm.Ask(
+        "Neuen Code erstellen?",
+        "Der bisherige Code gilt dann nicht mehr, und alle anderen Geräte mit deinem Profil werden abgemeldet.",
+        "Neuer Code",
+        async () =>
+        {
+            Session.Set(await Api.Post<MeDto>("api/me/recovery-code"));
+            _qrVersion++;
+            StateHasChanged();
+        });
+
+    private void AskSignOut() => _confirm.Ask(
+        "Auf diesem Gerät abmelden?",
+        "Zurück kommst du nur mit deinem Wiederherstellungscode. Hast du ihn dir notiert?",
+        "Abmelden",
+        async () =>
+        {
+            await Api.Post("api/logout");
+            Session.SignedOut();
+        },
+        danger: true);
+}

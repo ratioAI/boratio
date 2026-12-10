@@ -1,0 +1,40 @@
+@* A person: profile picture, or the first letter of the name on a colour of their own.
+   Slightly tilted, like a pinned photo. A green ring means: in the board right now. *@
+<span class="avatar @(Online ? "is-online" : "") @Class" title="@Name" aria-hidden="@(Decorative ? "true" : null)"
+      style="--s:@(Size)px; --tilt:@(Tilt)deg; background:@Colour">
+    @if (AvatarVersion > 0)
+    {
+        <img src="api/avatars/@Id?v=@AvatarVersion" alt="" draggable="false" />
+    }
+    else
+    {
+        @Initial
+    }
+</span>
+
+@code {
+    private static readonly string[] Colours =
+        ["#FFD9A8", "#BFE3FF", "#D7CCFF", "#C9F0D2", "#FFC9D9", "#FFE8A3", "#BFEFE9", "#E6D8C8"];
+
+    [Parameter, EditorRequired] public Guid Id { get; set; }
+    [Parameter] public string Name { get; set; } = "";
+    [Parameter] public int AvatarVersion { get; set; }
+    [Parameter] public int Size { get; set; } = 34;
+    [Parameter] public bool Online { get; set; }
+    [Parameter] public bool Decorative { get; set; }
+    [Parameter] public string Class { get; set; } = "";
+
+    // Both derive from the id, so a person looks the same everywhere.
+    private int Seed => Math.Abs(BitConverter.ToInt32(Id.ToByteArray(), 0) % 9973);
+    private string Colour => Colours[Seed % Colours.Length];
+    private int Tilt => Seed / 8 % 13 - 6;
+
+    private string Initial
+    {
+        get
+        {
+            var name = Name.Trim();
+            return name.Length == 0 ? "?" : System.Globalization.StringInfo.GetNextTextElement(name).ToUpperInvariant();
+        }
+    }
+}

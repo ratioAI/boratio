@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Boratio.Client/Boratio.Client.csproj" />
+    <Project Path="src/Boratio.Core/Boratio.Core.csproj" />
+    <Project Path="src/Boratio.Server/Boratio.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Boratio.Tests/Boratio.Tests.csproj" />
+  </Folder>
+</Solution>

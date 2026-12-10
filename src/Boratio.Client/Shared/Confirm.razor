@@ -1,0 +1,53 @@
+@* Asks before something that cannot simply be taken back. Used through Ask(...). *@
+<Sheet Open="_open" OpenChanged="Closed" Title="@_title">
+    <p class="sheet-text">@_text</p>
+    @if (_error is not null)
+    {
+        <p class="form-error" role="alert">@_error</p>
+    }
+    <div class="button-row">
+        <button type="button" class="btn quiet" @onclick="() => Closed(false)">Abbrechen</button>
+        <button type="button" class="btn @(_danger ? "danger" : "primary")" disabled="@_busy" @onclick="Run">@_label</button>
+    </div>
+</Sheet>
+
+@code {
+    private bool _open, _danger, _busy;
+    private string _title = "", _text = "", _label = "";
+    private string? _error;
+    private Func<Task>? _action;
+
+    /// <summary>Opens the question. The action runs when the user agrees; its ApiException is shown here.</summary>
+    public void Ask(string title, string text, string label, Func<Task> action, bool danger = false)
+    {
+        (_title, _text, _label, _action, _danger) = (title, text, label, action, danger);
+        _error = null;
+        _open = true;
+        StateHasChanged();
+    }
+
+    private void Closed(bool _)
+    {
+        _open = false;
+    }
+
+    private async Task Run()
+    {
+        if (_action is null || _busy) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            await _action();
+            _open = false;
+        }
+        catch (Services.ApiException e)
+        {
+            _error = e.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
