@@ -106,3 +106,7 @@ powershell -ExecutionPolicy Bypass -File tests\e2e\run.ps1
 ```
 
 Findet er den Browser nicht, den Pfad in der Umgebungsvariable `BROWSER_EXE` angeben.
+
+## Lizenz
+
+[MIT](LICENSE)
