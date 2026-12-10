@@ -34,7 +34,11 @@ public class BoratioApp : WebApplicationFactory<Program>
     private readonly SemaphoreSlim _gate = new(1, 1);
     private TestUser? _owner;
 
+    public const string HealthOrigin = "https://portfolio.example";
+
     protected virtual string? AccessCode => null;
+
+    protected virtual bool Demo => false;
 
     public string DataDir => _dataDir;
 
@@ -43,6 +47,8 @@ public class BoratioApp : WebApplicationFactory<Program>
         builder.UseSetting("Boratio:DataDir", _dataDir);
         builder.UseSetting("Boratio:AttemptsPerMinute", "1000000");
         builder.UseSetting("Boratio:AccessCode", AccessCode ?? "");
+        builder.UseSetting("Boratio:Demo", Demo ? "true" : "false");
+        builder.UseSetting("Boratio:HealthOrigin", HealthOrigin);
     }
 
     /// <summary>Creates a new profile.</summary>
