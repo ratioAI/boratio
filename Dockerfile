@@ -1,5 +1,5 @@
 # Builds the Boratio server (API, SignalR hub and the Blazor app it serves) into one image.
-# Used by compose.yaml; see "Umzug auf den Homeserver" in the README.
+# Used by compose.yaml and render.yaml; see docs/betrieb.md.
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /source

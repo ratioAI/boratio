@@ -2,8 +2,10 @@ using System.Security.Cryptography;
 using System.Text;
 using Boratio.Core;
 using Boratio.Server.Boards;
+using Boratio.Server.Demo;
 using Boratio.Server.Storage;
 using Boratio.Server.Users;
+using Microsoft.EntityFrameworkCore;
 using QRCoder;
 
 namespace Boratio.Server;
@@ -12,6 +14,9 @@ namespace Boratio.Server;
 public static class Api
 {
     public const string AttemptsPolicy = "attempts";
+    public const string HealthCors = "health";
+    private const string DemoFull = "Die Demo ist gerade voll. Bitte versuch es später noch einmal.";
+    private const string NoPicturesInDemo = "In der Demo sind Bilder abgeschaltet.";
     private const int MaxAvatarBytes = 400 * 1024;
     private const int MaxThumbnailBytes = 400 * 1024;
 
@@ -39,14 +44,26 @@ public static class Api
 
         // ------------------------------------------------------------ without a profile
 
-        api.MapGet("/server", (IConfiguration config)
-            => new ServerInfo(!string.IsNullOrWhiteSpace(config["Boratio:AccessCode"])));
+        api.MapGet("/server", (IConfiguration config, DemoMode demo)
+            => new ServerInfo(!string.IsNullOrWhiteSpace(config["Boratio:AccessCode"]), demo.Enabled));
 
-        api.MapPost("/register", async (RegisterRequest request, Auth auth, IConfiguration config, HttpContext http) =>
+        // Tells whether the server is up. A page on another site may ask too (see "Boratio:HealthOrigin").
+        api.MapGet("/health", () => new HealthDto("ok")).RequireCors(HealthCors);
+
+        api.MapPost("/demo", async (DemoMode demo, DemoStarter starter, BoratioDb db, HttpContext http) =>
+        {
+            if (!demo.Enabled) return Results.NotFound();
+            if (await IsDemoFullAsync(demo, db)) return Error(DemoFull, 503);
+            var (guest, boardId) = await starter.StartAsync(http);
+            return Results.Ok(new DemoStart(Me(guest), boardId));
+        }).RequireRateLimiting(AttemptsPolicy);
+
+        api.MapPost("/register", async (RegisterRequest request, Auth auth, IConfiguration config, DemoMode demo, BoratioDb db, HttpContext http) =>
         {
             var required = config["Boratio:AccessCode"]?.Trim();
             if (!string.IsNullOrEmpty(required) && !SameText(required, request.AccessCode?.Trim() ?? ""))
                 return Error("Der Zugangscode stimmt nicht.", 403);
+            if (await IsDemoFullAsync(demo, db)) return Error(DemoFull, 503);
             var name = Names.Clean(request.Name, Names.MaxUser);
             if (name is null) return Error("Bitte gib einen Namen ein (höchstens 24 Zeichen).");
 
@@ -87,8 +104,9 @@ public static class Api
             return Results.Ok(Me(caller.User));
         });
 
-        my.MapPut("/me/avatar", async (HttpContext http, BoratioDb db, DataPaths paths, BoardDirectory directory, BoardNotifier notifier, Presence presence) =>
+        my.MapPut("/me/avatar", async (HttpContext http, BoratioDb db, DataPaths paths, BoardDirectory directory, BoardNotifier notifier, Presence presence, DemoMode demo) =>
         {
+            if (demo.Enabled) return Error(NoPicturesInDemo, 403);
             var caller = http.Caller();
             var bytes = await ReadBodyAsync(http, MaxAvatarBytes);
             if (bytes is null || !IsJpeg(bytes)) return Error("Das Bild konnte nicht übernommen werden.");
@@ -144,10 +162,13 @@ public static class Api
 
         my.MapGet("/boards", (HttpContext http, BoardDirectory directory) => directory.ListAsync(http.Caller().Id));
 
-        my.MapPost("/boards", async (CreateBoardRequest request, HttpContext http, BoardDirectory directory) =>
+        my.MapPost("/boards", async (CreateBoardRequest request, HttpContext http, BoardDirectory directory, DemoMode demo) =>
         {
-            var board = await directory.CreateAsync(http.Caller().Id, request.Name, request.Format);
-            return await directory.InfoAsync(board.Id);
+            var user = http.Caller().Id;
+            if (demo.Enabled && await directory.CountBoardsCreatedByAsync(user) >= DemoMode.MaxBoardsPerUser)
+                return Error($"In der Demo sind höchstens {DemoMode.MaxBoardsPerUser} Boards möglich.", 403);
+            var board = await directory.CreateAsync(user, request.Name, request.Format);
+            return Results.Ok(await directory.InfoAsync(board.Id));
         });
 
         my.MapPost("/boards/join", async (JoinBoardRequest request, HttpContext http, BoardDirectory directory, BoardNotifier notifier) =>
@@ -231,8 +252,9 @@ public static class Api
         });
 
         // A picture is uploaded first; the answer's id is then placed on the board with an action.
-        my.MapPost("/boards/{boardId:int}/images", async (int boardId, HttpContext http, BoardDirectory directory, ImageStore images) =>
+        my.MapPost("/boards/{boardId:int}/images", async (int boardId, HttpContext http, BoardDirectory directory, ImageStore images, DemoMode demo) =>
         {
+            if (demo.Enabled) return Error(NoPicturesInDemo, 403);
             await directory.RequireAsync(boardId, http.Caller().Id, BoardOperation.Use);
             var bytes = await ReadBodyAsync(http, ImageRules.MaxFileBytes);
             if (bytes is null || !IsJpeg(bytes)) return Error("Das Bild konnte nicht übernommen werden.");
@@ -269,6 +291,9 @@ public static class Api
         foreach (var boardId in presence.BoardsOf(user))
             await notifier.InfoAsync(await directory.InfoAsync(boardId));
     }
+
+    private static async Task<bool> IsDemoFullAsync(DemoMode demo, BoratioDb db)
+        => demo.Enabled && await db.Users.CountAsync() >= DemoMode.MaxUsers;
 
     private static bool SameText(string a, string b)
         => CryptographicOperations.FixedTimeEquals(

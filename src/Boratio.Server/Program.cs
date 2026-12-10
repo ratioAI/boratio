@@ -1,9 +1,11 @@
 using System.Threading.RateLimiting;
 using Boratio.Server;
 using Boratio.Server.Boards;
+using Boratio.Server.Demo;
 using Boratio.Server.Hubs;
 using Boratio.Server.Storage;
 using Boratio.Server.Users;
+using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +23,18 @@ builder.Services.AddScoped<ImageStore>();
 builder.Services.AddScoped<BoardService>();
 builder.Services.AddScoped<BoardDirectory>();
 builder.Services.AddScoped<Auth>();
+builder.Services.AddSingleton<DemoMode>();
+builder.Services.AddScoped<DemoStarter>();
+
+// One other site may read the status address from a browser: the page that links to the demo
+// and wakes it ("Boratio:HealthOrigin"). Everything else stays closed to other sites.
+builder.Services.AddCors();
+builder.Services.AddOptions<CorsOptions>().Configure<IConfiguration>((options, config) =>
+    options.AddPolicy(Api.HealthCors, policy =>
+    {
+        var origin = config["Boratio:HealthOrigin"]?.Trim();
+        if (!string.IsNullOrEmpty(origin)) policy.WithOrigins(origin).WithMethods("GET");
+    }));
 
 builder.Services.AddSignalR(options =>
 {
@@ -77,6 +91,7 @@ if (app.Configuration.GetValue("Boratio:BehindProxy", false))
 if (app.Configuration.GetValue("Boratio:RedirectToHttps", false)) app.UseHttpsRedirection();
 
 app.UseResponseCompression();
+app.UseCors();
 app.UseRateLimiter();
 
 // Serves the Blazor app, its framework files and everything in wwwroot (fingerprinted, compressed).

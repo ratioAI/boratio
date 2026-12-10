@@ -2,7 +2,13 @@ namespace Boratio.Core;
 
 // What server and app exchange over the web API (JSON, camelCase).
 
-public sealed record ServerInfo(bool AccessCodeRequired);
+/// <summary>What the app has to know before anybody is signed in.</summary>
+public sealed record ServerInfo(bool AccessCodeRequired, bool Demo);
+
+/// <summary>A started demo: the guest profile and the board to open.</summary>
+public sealed record DemoStart(MeDto Me, int BoardId);
+
+public sealed record HealthDto(string Status);
 
 public sealed record RegisterRequest(string Name, string? AccessCode);
 

@@ -14,8 +14,16 @@
             <h1>Willkommen bei Boratio</h1>
             <p>Euer gemeinsames Whiteboard. Sag kurz, wie du heißt – so sehen die anderen, wer gerade malt.</p>
         </div>
+        @if (_demo)
+        {
+            <div class="demo-start">
+                <button type="button" class="btn primary large" disabled="@_busy" @onclick="StartDemo">Demo ausprobieren</button>
+                <small>Legt ein Gastprofil und ein Probe-Board an. Die Demo löscht ihre Daten regelmäßig.</small>
+            </div>
+            <p class="demo-or">oder mit eigenem Namen</p>
+        }
         <form class="form" @onsubmit="Register">
-            <div class="profile-face">
+            <div class="profile-face" hidden="@_demo">
                 <div class="face-wrap">
                     @if (_picture is not null)
                     {
@@ -50,7 +58,7 @@
             {
                 <p class="form-error" role="alert">@_error</p>
             }
-            <button type="submit" class="btn primary large" disabled="@(_busy || string.IsNullOrWhiteSpace(_name))">Los geht’s</button>
+            <button type="submit" class="btn @(_demo ? "quiet" : "primary") large" disabled="@(_busy || string.IsNullOrWhiteSpace(_name))">Los geht’s</button>
         </form>
         <button type="button" class="link-btn" @onclick="() => Switch(true)">Ich habe einen Wiederherstellungscode</button>
     }
@@ -77,8 +85,9 @@
 
 @code {
     private string _name = "", _accessCode = "", _code = "";
-    private bool _restore, _busy, _accessCodeRequired;
+    private bool _restore, _busy, _accessCodeRequired, _demo;
     private string? _error, _picture;
+    private string _firstPage = ""; // where a signed-in device goes: the board list, or the demo board
     private ElementReference _file;
 
     protected override async Task OnInitializedAsync()
@@ -95,7 +104,8 @@
 
         try
         {
-            _accessCodeRequired = (await Api.Get<ServerInfo>("api/server")).AccessCodeRequired;
+            var server = await Api.Get<ServerInfo>("api/server");
+            (_accessCodeRequired, _demo) = (server.AccessCodeRequired, server.Demo);
             // Already at home on this device? Then there is nothing to do here.
             Session.Set(await Api.Get<MeDto>("api/me"));
             Nav.NavigateTo("", replace: true);
@@ -103,6 +113,8 @@
         catch (ApiException e)
         {
             if (e.Offline) _error = e.Message;
+            // The server does not know this device (any more): what it kept belongs to a profile that is gone.
+            else if (e.Status == System.Net.HttpStatusCode.Unauthorized) await Browser.ClearOfflineAsync();
         }
     }
 
@@ -126,6 +138,13 @@
 
     private Task Restore() => Run(() => Api.Post<MeDto>("api/restore", new RestoreRequest(_code)));
 
+    private Task StartDemo() => Run(async () =>
+    {
+        var start = await Api.Post<DemoStart>("api/demo");
+        _firstPage = $"board/{start.BoardId}";
+        return start.Me;
+    });
+
     private async Task Run(Func<Task<MeDto>> call)
     {
         if (_busy) return;
@@ -134,7 +153,7 @@
         try
         {
             Session.Set(await call());
-            Nav.NavigateTo("", replace: true);
+            Nav.NavigateTo(_firstPage, replace: true);
         }
         catch (ApiException e)
         {

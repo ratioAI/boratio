@@ -1,12 +1,13 @@
 // End-to-end check: two headless browser pages ("phones") with their own profiles on the same board.
-// Usage: node live-drawing.mjs <server url> <folder for screenshots>
+// Usage: node live-drawing.mjs <server url> <folder for screenshots> [demo]
 // The server must run with an empty data folder. Browser path: environment variable BROWSER_EXE.
+// With "demo" the short visit to the public demo runs instead (server started with --Boratio:Demo true).
 import { spawn } from 'node:child_process';
 import { writeFileSync, existsSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 
-const [, , baseUrl, outDir] = process.argv;
+const [, , baseUrl, outDir, scenario] = process.argv;
 const PORT = 9333;
 // Time limits are set for a desk PC; hosted CI runners are several times slower (E2E_TIME_FACTOR).
 const SLOW = Number(process.env.E2E_TIME_FACTOR ?? 1);
@@ -175,6 +176,58 @@ class Page {
 }
 
 const line = (x0, y0, x1, y1, steps = 16) => Array.from({ length: steps + 1 }, (_, i) => [x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps]);
+
+const shown = (page, selector) => page.eval(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).display !== 'none'`);
+
+// --- the public demo: one tap leads to a board that is not empty, and nothing can be uploaded
+if (scenario === 'demo') {
+    let visitor;
+    try {
+        await waitFor(async () => (await fetch(`http://127.0.0.1:${PORT}/json/version`)).ok, 'browser');
+        visitor = await Page.open(baseUrl);
+        await waitFor(() => visitor.has('.demo-start'), 'welcome page of the demo');
+        check('the welcome page offers no profile picture in the demo', !(await shown(visitor, '.profile-face')));
+        await visitor.shot('demo-1-welcome.png');
+
+        await visitor.click('Demo ausprobieren');
+        await waitFor(async () => (await visitor.path()).startsWith('/board/'), 'demo board');
+        await visitor.online();
+        const welcome = await visitor.settled();
+        check('the demo starts on a board with the welcome drawing', welcome > 0, `${welcome} px`);
+        check('the board says that it is a demo', /Demo/.test(await visitor.text('.demo-note')), await visitor.text('.demo-note'));
+        check('pictures cannot be added in the demo', !(await shown(visitor, '.file-tool')));
+        await visitor.shot('demo-2-board.png');
+
+        await visitor.click('Verstanden');
+        await waitFor(async () => !(await visitor.has('.demo-note')), 'note closed');
+        const s = await visitor.sheet();
+        await visitor.drag(line(s.x + s.w * 0.2, s.y + s.h * 0.75, s.x + s.w * 0.8, s.y + s.h * 0.8));
+        const drawn = await visitor.settled();
+        check('the guest can draw', drawn > welcome, `${welcome} -> ${drawn} px`);
+        await visitor.shot('demo-3-drawn.png');
+
+        await visitor.eval(`location.assign('/profil')`);
+        await waitFor(() => visitor.has('.recovery'), 'profile page');
+        check('the guest has a name', /^Gast \d{4}$/.test(await visitor.eval(`document.querySelector('.profile input[type=text]').value`)));
+        check('the profile offers no picture in the demo', !(await shown(visitor, '.face-pick')));
+        check('no script errors', visitor.errors.length === 0, visitor.errors.join(' | ').slice(0, 600));
+
+        // the demo restarts with an empty data folder: the server no longer knows this device
+        const keptBoards = () => visitor.eval(`new Promise(done => { const open = indexedDB.open('boratio'); open.onsuccess = () => { const keys = open.result.transaction('boards').objectStore('boards').getAllKeys(); keys.onsuccess = () => done(keys.result.length); }; })`);
+        check('the device keeps the board for offline use', (await keptBoards()) === 1);
+        await visitor.send('Network.clearBrowserCookies');
+        await visitor.eval(`location.assign('/')`);
+        await waitFor(async () => (await visitor.path()) === '/willkommen' && await visitor.has('.demo-start'), 'welcome page again');
+        await waitFor(async () => (await keptBoards()) === 0, 'offline store emptied').catch(() => { });
+        check('a device the server no longer knows forgets what it kept', (await keptBoards()) === 0);
+    } catch (e) {
+        check('run completed', false, String(e));
+        if (visitor) console.log('errors:', visitor.errors, '\nbody:', await visitor.eval('document.body.innerText.slice(0, 400)').catch(String));
+    } finally {
+        browser.kill();
+    }
+    process.exit(results.every(Boolean) ? 0 : 1);
+}
 
 let a, b, c;
 try {

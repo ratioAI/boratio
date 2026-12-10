@@ -65,6 +65,8 @@ public sealed class BoardDirectory(BoratioDb db, Presence presence, DataPaths pa
             members.GetValueOrDefault(b.Id) ?? [], presence.Online(b.Id))).ToList();
     }
 
+    public Task<int> CountBoardsCreatedByAsync(Guid user) => db.Boards.CountAsync(b => b.CreatorId == user);
+
     public async Task<BoardEntity> CreateAsync(Guid user, string? name, BoardFormat format)
     {
         var clean = Names.Clean(name, Names.MaxBoard) ?? throw new BoardException("Bitte gib dem Board einen Namen (höchstens 40 Zeichen).");
