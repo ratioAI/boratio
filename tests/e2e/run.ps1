@@ -13,21 +13,28 @@ if (-not $env:BROWSER_EXE) {
 }
 
 New-Item -ItemType Directory -Force $Out | Out-Null
-$data = Join-Path $Out "data"
-if (Test-Path $data) { Remove-Item $data -Recurse -Force }
 
 dotnet build (Join-Path $root "src\Boratio.Server") -v q --nologo | Select-Object -Last 3
 $env:ASPNETCORE_ENVIRONMENT = "Development"
-$server = Start-Process -FilePath (Join-Path $root "src\Boratio.Server\bin\Debug\net10.0\Boratio.Server.exe") `
-    -ArgumentList "--urls", "http://127.0.0.1:5081", "--Boratio:DataDir", "`"$data`"" `
-    -WorkingDirectory (Join-Path $root "src\Boratio.Server") -PassThru -WindowStyle Hidden `
-    -RedirectStandardOutput (Join-Path $Out "server.log")
-try {
-    Start-Sleep -Seconds 5
-    node (Join-Path $PSScriptRoot "live-drawing.mjs") "http://127.0.0.1:5081/" $Out
-    $code = $LASTEXITCODE
+
+# Starts a server with an empty data folder, runs one scenario against it and returns the test's exit code.
+function Test-Scenario([int]$Port, [string]$Name, [string[]]$ServerArgs = @(), [string[]]$TestArgs = @()) {
+    $data = Join-Path $Out "data-$Name"
+    if (Test-Path $data) { Remove-Item $data -Recurse -Force }
+    $server = Start-Process -FilePath (Join-Path $root "src\Boratio.Server\bin\Debug\net10.0\Boratio.Server.exe") `
+        -ArgumentList (@("--urls", "http://127.0.0.1:$Port", "--Boratio:DataDir", "`"$data`"") + $ServerArgs) `
+        -WorkingDirectory (Join-Path $root "src\Boratio.Server") -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput (Join-Path $Out "server-$Name.log")
+    try {
+        Start-Sleep -Seconds 5
+        node (Join-Path $PSScriptRoot "live-drawing.mjs") "http://127.0.0.1:$Port/" $Out @TestArgs | Out-Host
+        return $LASTEXITCODE
+    }
+    finally {
+        Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+    }
 }
-finally {
-    Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
-}
-exit $code
+
+$boards = Test-Scenario 5081 "boards"
+$demo = Test-Scenario 5082 "demo" @("--Boratio:Demo", "true") @("demo")
+exit ([Math]::Max($boards, $demo))

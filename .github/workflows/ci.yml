@@ -40,4 +40,4 @@ jobs:
           name: browser-test
           path: |
             ${{ runner.temp }}/e2e/*.png
-            ${{ runner.temp }}/e2e/server.log
+            ${{ runner.temp }}/e2e/*.log
