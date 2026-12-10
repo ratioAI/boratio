@@ -211,6 +211,15 @@ if (scenario === 'demo') {
         check('the guest has a name', /^Gast \d{4}$/.test(await visitor.eval(`document.querySelector('.profile input[type=text]').value`)));
         check('the profile offers no picture in the demo', !(await shown(visitor, '.face-pick')));
         check('no script errors', visitor.errors.length === 0, visitor.errors.join(' | ').slice(0, 600));
+
+        // the demo restarts with an empty data folder: the server no longer knows this device
+        const keptBoards = () => visitor.eval(`new Promise(done => { const open = indexedDB.open('boratio'); open.onsuccess = () => { const keys = open.result.transaction('boards').objectStore('boards').getAllKeys(); keys.onsuccess = () => done(keys.result.length); }; })`);
+        check('the device keeps the board for offline use', (await keptBoards()) === 1);
+        await visitor.send('Network.clearBrowserCookies');
+        await visitor.eval(`location.assign('/')`);
+        await waitFor(async () => (await visitor.path()) === '/willkommen' && await visitor.has('.demo-start'), 'welcome page again');
+        await waitFor(async () => (await keptBoards()) === 0, 'offline store emptied').catch(() => { });
+        check('a device the server no longer knows forgets what it kept', (await keptBoards()) === 0);
     } catch (e) {
         check('run completed', false, String(e));
         if (visitor) console.log('errors:', visitor.errors, '\nbody:', await visitor.eval('document.body.innerText.slice(0, 400)').catch(String));
