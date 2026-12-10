@@ -74,6 +74,25 @@ public sealed class Api(HttpClient http)
     }
 }
 
+/// <summary>What the server says about itself, asked once. Without an answer it counts as an ordinary server.</summary>
+public sealed class ServerSettings(Api api)
+{
+    private ServerInfo? _info;
+
+    public async Task<ServerInfo> GetAsync()
+    {
+        if (_info is not null) return _info;
+        try
+        {
+            return _info = await api.Get<ServerInfo>("api/server");
+        }
+        catch (ApiException)
+        {
+            return new ServerInfo(AccessCodeRequired: false, Demo: false);
+        }
+    }
+}
+
 /// <summary>The profile this device is signed in with.</summary>
 public sealed class Session(Api api, NavigationManager nav, Browser browser)
 {
