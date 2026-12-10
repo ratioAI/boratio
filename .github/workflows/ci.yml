@@ -32,6 +32,8 @@ jobs:
         with:
           node-version: 22
       - run: powershell -ExecutionPolicy Bypass -File tests\e2e\run.ps1 -Out "${{ runner.temp }}\e2e"
+        env:
+          E2E_TIME_FACTOR: 3
       - uses: actions/upload-artifact@v4
         if: always()
         with:

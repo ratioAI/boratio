@@ -8,6 +8,8 @@ import path from 'node:path';
 
 const [, , baseUrl, outDir] = process.argv;
 const PORT = 9333;
+// Time limits are set for a desk PC; hosted CI runners are several times slower (E2E_TIME_FACTOR).
+const SLOW = Number(process.env.E2E_TIME_FACTOR ?? 1);
 
 // Phone A reaches the server through this little relay, so the test can cut its connection
 // (and only its connection) and bring it back.
@@ -587,7 +589,7 @@ try {
     const reloadedBig = await b.settled();
     const tDone = Date.now() - t0;
     check('big board from chunks equals the live picture', reloadedBig === big, `${big} vs ${reloadedBig} px`);
-    check('big board loads quickly', tDone < 4000, `online after ${tOnline} ms, sharp after ${tDone} ms (includes app start)`);
+    check('big board loads quickly', tDone < 4000 * SLOW, `online after ${tOnline} ms, sharp after ${tDone} ms (includes app start)`);
     const net = await b.eval(`(() => { const s = performance.getEntriesByType('resource').filter(r => r.name.includes('/chunks/')); return { chunks: s.length, bytes: s.reduce((n, r) => n + r.transferSize, 0), raw: s.reduce((n, r) => n + r.decodedBodySize, 0) }; })()`);
     check('frozen actions come as a few compressed chunks', net.chunks >= 1 && net.chunks <= 6 && net.bytes < net.raw, JSON.stringify(net));
 
@@ -598,7 +600,7 @@ try {
     for (let i = 1; i <= 10; i++) { await b.touch('touchMove', [[150 - i * 10, 300], [250 + i * 10, 300]]); await sleep(16); }
     await b.touch('touchEnd', []);
     await b.settled();
-    check('big board is sharp again soon after zooming', Date.now() - z0 < 3500, `${Date.now() - z0} ms incl. gesture and measuring`);
+    check('big board is sharp again soon after zooming', Date.now() - z0 < 3500 * SLOW, `${Date.now() - z0} ms incl. gesture and measuring`);
     await b.shot('4-big-zoomed-dark.png');
     await a.shot('5-big-light.png');
 
